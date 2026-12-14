@@ -162,7 +162,7 @@ h2{font-size:18px;margin:14px 0 8px;color:var(--mut)}
       <div class="smsg" id="smsg" aria-live="polite"></div>
       <div id="learn" hidden>
         <p class="note">Hold ett kort i rammen og trykk på navnet. Velg «Lær fra: bilde» for å laste opp bilder av kortene i stedet, ett eller flere per kort. Lær hvert kort minst én gang, gjerne to ganger med litt ulik vinkel og avstand. «Tom ramme» lærer bakgrunnen, for eksempel spillematten eller hånden uten kort.</p>
-        <div class="srow"><button id="scSrc">Lær fra: kamera</button></div>
+        <div class="srow"><button id="scSrc">Lær fra: kamera</button><button id="scFetch">Hent bilder fra nettet</button></div>
         <div class="lgrid" id="lgrid"></div>
         <div class="srow" style="margin-top:8px"><select id="camSel" aria-label="Kamera" hidden></select><button id="scReset">Slett alt lært</button></div>
       </div>
@@ -189,34 +189,32 @@ h2{font-size:18px;margin:14px 0 8px;color:var(--mut)}
 
 <script>
 {
-const SAMPLE=`Pokémon: 19
+const SAMPLE=`Pokémon: 17
 4 Pikipek PBL 66
 2 Trumbeak PBL 67
 4 Toucannon PBL 68
-2 Dreepy TWM 128
-2 Drakloak TWM 129
-1 Tatsugiri TWM 131
-1 Duskull PRE 35
-1 Dusclops PRE 36
-1 Dusknoir PRE 37
-1 Fan Rotom SCR 118
+2 Fan Rotom ASC 171
+2 Tatsugiri TWM 131
+1 Genesect SFA 40
+1 Shaymin DRI 10
+1 Patrat CRI 70
 
-Trainer: 33
-4 Dawn PFL 87
+Trainer: 34
 4 Lillie's Determination MEG 119
+4 Hassel TWM 151
 3 Boss's Orders MEG 114
-4 Buddy-Buddy Poffin TEF 144
+4 Buddy-Buddy Poffin ASC 184
 4 Poké Pad POR 81
-3 Rare Candy MEG 125
-2 Sacred Ash DRI 168
-2 Switch MEG 130
-2 Air Balloon ASC 181
-1 Deluxe Bomb SCR 134
+4 Rare Candy MEG 125
+2 Night Stretcher ASC 196
+1 Sacred Ash DRI 168
+4 Air Balloon ASC 181
 4 Battle Cage PFL 85
 
-Energy: 8
-4 Mist Energy TEF 161
+Energy: 9
 4 Spiky Energy JTG 159
+4 Mist Energy TEF 161
+1 Legacy Energy TWM 167
 
 Total Cards: 60`;
 const KEY='vrdt1';
@@ -257,7 +255,7 @@ function load(){
   if(!S.g.hand)S.g=fresh();
   if(S.g.prizes===undefined)S.g.prizes=6;
   // Example: opening hand already drawn so the tool opens mid-game
-  if(S.sample&&!S.started){S.g.hand={'pikipek':1,'buddy-buddy poffin':1,'dawn':1,'poké pad':1,'rare candy':1,'mist energy':1,'battle cage':1};S.started=1}
+  if(S.sample&&!S.started){S.g.hand={'pikipek':1,'buddy-buddy poffin':1,"lillie's determination":1,'poké pad':1,'rare candy':1,'mist energy':1,'battle cage':1};S.started=1}
 }
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({list:S.list,g:S.g,star:S.star,n:S.n,f:S.f,sample:S.sample,started:S.started}))}catch(e){}};
 window.claude?.hot?.snapshot?.(()=>({list:S.list,g:S.g,star:S.star,n:S.n,f:S.f,sample:S.sample,started:S.started}));
@@ -318,7 +316,7 @@ function render(){
       <span class="tags">${tags.join('')}</span></button>
       <button class="draw" data-d="${esc(c.id)}" ${k&&C.deck>0?'':'disabled'}>Trekk</button></div>`
   }).join('');
-  $('sample').textContent=S.sample?'Toucannon-liste fra Daniel Sopko (6. plass, Rare Candy Club Showdown #35, august 2026), med en åpningshånd allerede trukket. Trykk «Deckliste» for å lime inn din egen.':'';
+  $('sample').textContent=S.sample?'Toucannon-liste fra Daniel Sopko (32. plass, Louisville Regional Championships, oktober 2026), med en åpningshånd allerede trukket. Trykk «Deckliste» for å lime inn din egen.':'';
   if(open)renderSheet();
   save();
   window.__xrDirty=true;
@@ -439,10 +437,10 @@ const dq=b=>{const s=atob(b),f=new Float32Array(s.length);for(let i=0;i<s.length
 function loadScan(){
   try{const d=JSON.parse(localStorage.getItem(SK)||'null');if(d){
     SC.mode=MODES[d.mode]?d.mode:'draw';SC.auto=d.auto!==false;SC.sens=SENS[d.sens]?d.sens:1;
-    SC.samples=(d.s||[]).map(([id,b])=>({id,b,f:dq(b)}));
+    SC.samples=(d.s||[]).map(([id,b])=>({id,b,f:dq(b)}));SC.web=d.web||{};
   }}catch(e){}
 }
-function saveScan(){try{localStorage.setItem(SK,JSON.stringify({mode:SC.mode,auto:SC.auto,sens:SC.sens,s:SC.samples.map(x=>[x.id,x.b])}))}catch(e){scanMsg('Fikk ikke lagret det lærte på denne enheten.',true)}}
+function saveScan(){try{localStorage.setItem(SK,JSON.stringify({mode:SC.mode,auto:SC.auto,sens:SC.sens,web:SC.web||{},s:SC.samples.map(x=>[x.id,x.b])}))}catch(e){scanMsg('Fikk ikke lagret det lærte på denne enheten.',true)}}
 function addSample(id,f){
   const b=q8(f);SC.samples.push({id,b,f:dq(b)});SC.dirty=true;
   const mine=SC.samples.filter(x=>x.id===id);
@@ -508,7 +506,7 @@ function reg(id){
   scanMsg(`${c.name} → ${MODES[a]}. Feil? Trykk «Angre».`);
 }
 let msgT=0;
-function scanMsg(t,bad){const m=$('smsg');m.textContent=t;SC.msg=t;SC.msgBad=!!bad;SC.msgT=Date.now();window.__xrDirty=true;m.classList.toggle('bad',!!bad);clearTimeout(msgT);msgT=setTimeout(()=>{m.textContent=''},bad?8000:5000)}
+function scanMsg(t,bad){const m=$('smsg');m.textContent=t;SC.msg=t;SC.msgBad=!!bad;SC.msgT=Date.now();window.__xrDirty=true;m.classList.toggle('bad',!!bad);clearTimeout(msgT);msgT=setTimeout(()=>{m.textContent=''},bad?15000:5000)}
 function renderScan(){
   $('bScan').classList.toggle('on',$('scan').classList.contains('show'));
   $('mRow').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.m===SC.mode));
@@ -542,7 +540,8 @@ async function camOn(devId){
   if(!NET){lv.textContent='Laster gjenkjenningen …';
     try{await loadNet()}catch(e){lv.textContent='Fikk ikke lastet gjenkjenningen.';scanMsg('Gjenkjenningen virker bare på skannesiden (GitHub Pages), ikke her.',true);return}
     if(!SC.stream)return;
-    lv.textContent=SC.samples.length?'Klar.':'Lær kortene først: trykk «Lær kortene».'}
+    lv.textContent=SC.samples.length?'Klar.':'Henter kortbilder fra nettet …';
+    if(!SC.samples.length)fetchAll()}
   const fit=()=>{if(v.videoWidth){$('vw').style.aspectRatio=v.videoWidth+'/'+v.videoHeight;const bh=BOX,bw=BOX*v.videoHeight*63/88/v.videoWidth;Object.assign($('box').style,{height:bh*100+'%',top:(1-bh)*50+'%',width:bw*100+'%',left:(1-bw)*50+'%'})}};
   v.onloadedmetadata=fit;fit();
   SC.armed=true;SC.cand=null;SC.n=0;
@@ -570,13 +569,14 @@ function scanClick(b){
   if(b.id==='scNow'){const id=SC.cand||(SC.lastR[0]&&SC.lastR[0][0]!=='_bg'?SC.lastR[0][0]:null);
     if(id){reg(id);SC.armed=false;SC.last=id}else scanMsg('Ser ikke noe kort å registrere.',true);return true}
   if(b.id==='scLearn'){$('learn').hidden=!$('learn').hidden;renderScan();return true}
+  if(b.id==='scFetch'){fetchAll();return true}
   if(b.id==='scSrc'){SC.src=SC.src==='img'?'cam':'img';renderLearn();return true}
   if(b.dataset.l!==undefined){
     if(SC.src==='img'){upId=b.dataset.l;fi.click();return true}
     if(!SC.stream){scanMsg('Kameraet må være på for å lære kort.',true);return true}
     SC.busy={id:b.dataset.l,left:8};scanMsg(`Holder ${nm(b.dataset.l)} stille i rammen …`);renderLearn();return true}
   if(b.id==='scReset'){
-    if(Date.now()-resetArm<4000){SC.samples=[];SC.dirty=true;saveScan();renderLearn();scanMsg('Alt lært er slettet.');resetArm=0;b.textContent='Slett alt lært'}
+    if(Date.now()-resetArm<4000){SC.samples=[];SC.web={};SC.dirty=true;saveScan();renderLearn();scanMsg('Alt lært er slettet.');resetArm=0;b.textContent='Slett alt lært'}
     else{resetArm=Date.now();b.textContent='Trykk igjen for å slette'}
     return true}
   return false;
@@ -594,6 +594,45 @@ fi.addEventListener('change',async()=>{
   saveScan();renderLearn();
   scanMsg(n?`Lært ${nm(id)} fra ${n} bilde${n>1?'r':''}.`:'Kunne ikke lese bildet.',!n);
 });
+// Hent offisielle kortbilder fra nettet ut fra settkode og nummer i decklista (f.eks. «PBL 68»).
+// Prøver TCGdex først, så Limitless. Begge må tillate at nettsider leser bildene (CORS).
+async function cardImage(c){
+  const sets=(c.set||'').split(',').map(x=>x.trim().split(' ')).filter(x=>x.length===2);
+  const num=sets.length?parseInt(sets[0][1]):NaN,errs=[];
+  for(const q of['eq:'+c.name,c.name]){
+    try{
+      const r=await fetch('https://api.tcgdex.net/v2/en/cards?name='+encodeURIComponent(q));
+      if(!r.ok)throw new Error('TCGdex '+r.status);
+      const L=(await r.json()).filter(x=>x.image);
+      const hit=L.find(x=>parseInt(x.localId)===num&&x.name.toLowerCase()===c.name.toLowerCase())||(isNaN(num)?L.find(x=>x.name.toLowerCase()===c.name.toLowerCase()):null);
+      if(hit){const i=await fetch(hit.image+'/high.png');if(i.ok)return await i.blob();errs.push('TCGdex-bilde '+i.status)}
+    }catch(e){errs.push(e.message||String(e))}
+  }
+  for(const[set,n]of sets){
+    const p=String(parseInt(n)).padStart(3,'0');
+    try{const i=await fetch(`https://limitlesstcg.nyc3.cdn.digitaloceanspaces.com/tpci/${set}/${set}_${p}_R_EN_LG.png`);if(i.ok)return await i.blob();errs.push('Limitless '+i.status)}
+    catch(e){errs.push('Limitless: '+(e.message||e))}
+  }
+  throw new Error(errs.join('; ')||'fant ikke kortet');
+}
+let fetching=false;
+async function fetchAll(){
+  if(fetching)return;fetching=true;
+  try{
+    scanMsg('Laster gjenkjenningen …');
+    try{await loadNet()}catch(e){scanMsg('Fikk ikke lastet gjenkjenningen.',true);return}
+    SC.web=SC.web||{};
+    const todo=S.cards.filter(c=>!SC.web[c.id]),miss=[];let ok=0,i=0,lastErr='';
+    for(const c of todo){
+      i++;$('smsg').textContent=`Henter ${c.name} (${i} av ${todo.length}) …`;
+      try{const bm=await createImageBitmap(await cardImage(c));learnImage(c.id,bm);bm.close?.();SC.web[c.id]=1;ok++;saveScan();renderLearn()}
+      catch(e){miss.push(c.name);lastErr=e.message}
+    }
+    saveScan();renderLearn();
+    if(!todo.length)scanMsg('Alle kortene i lista har allerede bilder fra nettet.');
+    else scanMsg(`Hentet ${ok} av ${todo.length} kort.`+(miss.length?` Mangler: ${miss.join(', ')}. Last opp eller lær dem med kameraet. (${lastErr})`:''),miss.length>0);
+  }finally{fetching=false}
+}
 function learnImage(id,img){
   const w=img.width,h=img.height;
   for(const[z,fl,m]of[[1,'none',0],[.94,'none',0],[1,'brightness(.75)',0],[1,'brightness(1.2) saturate(.85)',0],[.97,'blur(1.5px)',0],[1,'contrast(.8) brightness(1.05)',0],[1,'none',.08],[1,'brightness(.85)',.12]]){
@@ -604,7 +643,7 @@ function learnImage(id,img){
   }
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&SC.stream)camOff();else if(!document.hidden&&$('scan').classList.contains('show')&&!SC.stream)camOn()});
-window.vrdtScan={SC,step,classify,decide,loadNet};
+window.vrdtScan={SC,step,classify,decide,loadNet,fetchAll};
 
 // ===== Lyd: kort pip når et kort registreres =====
 let AC=null;

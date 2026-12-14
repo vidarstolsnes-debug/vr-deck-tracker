@@ -254,8 +254,8 @@ function load(){
   S.star=S.star||{};S.n=S.n||1;S.f=S.f||'all';
   if(!S.g.hand)S.g=fresh();
   if(S.g.prizes===undefined)S.g.prizes=6;
-  // Example: opening hand already drawn so the tool opens mid-game
-  if(S.sample&&!S.started){S.g.hand={'pikipek':1,'buddy-buddy poffin':1,"lillie's determination":1,'poké pad':1,'rare candy':1,'mist energy':1,'battle cage':1};S.started=1}
+  // Tidligere versjoner startet eksempellista med 7 kort trukket. Nullstill den én gang.
+  if(S.sample&&S.started!==2){S.g=fresh();S.started=2}
 }
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({list:S.list,g:S.g,star:S.star,n:S.n,f:S.f,sample:S.sample,started:S.started}))}catch(e){}};
 window.claude?.hot?.snapshot?.(()=>({list:S.list,g:S.g,star:S.star,n:S.n,f:S.f,sample:S.sample,started:S.started}));
@@ -316,7 +316,7 @@ function render(){
       <span class="tags">${tags.join('')}</span></button>
       <button class="draw" data-d="${esc(c.id)}" ${k&&C.deck>0?'':'disabled'}>Trekk</button></div>`
   }).join('');
-  $('sample').textContent=S.sample?'Toucannon-liste fra Daniel Sopko (32. plass, Louisville Regional Championships, oktober 2026), med en åpningshånd allerede trukket. Trykk «Deckliste» for å lime inn din egen.':'';
+  $('sample').textContent=S.sample?'Toucannon-liste fra Daniel Sopko (32. plass, Louisville Regional Championships, oktober 2026). Trykk «Deckliste» for å lime inn din egen.':'';
   if(open)renderSheet();
   save();
   window.__xrDirty=true;

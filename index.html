@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>VR deck tracker</title>
-<meta name="claude:search" content="En deck tracker for Pokémon TCG som brukes mens man spiller med fysiske kort, laget for nettleseren i et VR-headset. Lim inn en deckliste i PTCG Live-format, marker kort som trukket, premie eller discard, og se hvor mange som er igjen og sjansen for å trekke nøkkelkort. Mørkt panel med store kort-fliser og store knapper, som blir en smal sidemeny når vinduet gjøres smalt.">
+<meta name="claude:search" content="En deck tracker for Pokémon TCG som brukes mens man spiller med fysiske kort, laget for nettleseren i et VR-headset. Lim inn en deckliste i PTCG Live-format, marker kort som trukket, premie eller discard, og se hvor mange som er igjen og sjansen for å trekke nøkkelkort. Kortene kan skannes med headsetets kamera, og trackeren kan vises som et AR-panel som svever i rommet. Mørkt panel med store kort-fliser og store knapper, som blir en smal sidemeny når vinduet gjøres smalt.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -106,7 +106,7 @@ header{padding:10px 12px}
 .stat.prz button{min-height:44px;min-width:0;font-size:22px}
 .sp{display:none}
 .top>button{grid-column:span 4;min-height:56px}
-.top>#bScan,.top>#bUndo,.top>#bNew,.top>#bList{grid-column:span 2}
+.top>#bScan,.top>#bUndo,.top>#bNew,.top>#bList,.top>#bAR{grid-column:span 2}
 #scan{grid-template-columns:minmax(0,1fr);margin-top:8px;gap:8px}
 .vcol{width:min(100%,300px);margin:0 auto}
 .srow button{min-height:50px;padding:6px 10px}
@@ -132,7 +132,7 @@ h2{font-size:18px;margin:14px 0 8px;color:var(--mut)}
 .acts{grid-template-columns:minmax(0,1fr)}
 .acts button{min-height:64px}
 }
-@media(max-width:420px){.top{grid-template-columns:repeat(2,minmax(0,1fr))}.top>#bScan,.top>#bUndo,.top>#bNew,.top>#bList{grid-column:span 1}.keys{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:420px){.top{grid-template-columns:repeat(2,minmax(0,1fr))}.top>#bScan,.top>#bUndo,.top>#bNew,.top>#bList,.top>#bAR{grid-column:span 1}.keys{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
@@ -144,6 +144,7 @@ h2{font-size:18px;margin:14px 0 8px;color:var(--mut)}
     <div class="stat"><b id="sDisc">0</b><span>discard</span></div>
     <div class="sp"></div>
     <button id="bScan">Skann</button>
+    <button id="bAR" hidden>AR</button>
     <button id="bUndo">Angre</button>
     <button id="bNew">Ny kamp</button>
     <button id="bList">Deckliste</button>
@@ -160,7 +161,8 @@ h2{font-size:18px;margin:14px 0 8px;color:var(--mut)}
       <div class="srow"><button id="scAuto">Auto: på</button><button id="scNow">Registrer nå</button><button id="scSens">Normal</button><button id="scLearn">Lær kortene</button></div>
       <div class="smsg" id="smsg" aria-live="polite"></div>
       <div id="learn" hidden>
-        <p class="note">Hold ett kort i rammen og trykk på navnet. Lær hvert kort minst én gang, gjerne to ganger med litt ulik vinkel og avstand. «Tom ramme» lærer bakgrunnen, for eksempel spillematten eller hånden uten kort.</p>
+        <p class="note">Hold ett kort i rammen og trykk på navnet. Velg «Lær fra: bilde» for å laste opp bilder av kortene i stedet, ett eller flere per kort. Lær hvert kort minst én gang, gjerne to ganger med litt ulik vinkel og avstand. «Tom ramme» lærer bakgrunnen, for eksempel spillematten eller hånden uten kort.</p>
+        <div class="srow"><button id="scSrc">Lær fra: kamera</button></div>
         <div class="lgrid" id="lgrid"></div>
         <div class="srow" style="margin-top:8px"><select id="camSel" aria-label="Kamera" hidden></select><button id="scReset">Slett alt lært</button></div>
       </div>
@@ -319,6 +321,7 @@ function render(){
   $('sample').textContent=S.sample?'Toucannon-liste fra Daniel Sopko (6. plass, Rare Candy Club Showdown #35, august 2026), med en åpningshånd allerede trukket. Trykk «Deckliste» for å lime inn din egen.':'';
   if(open)renderSheet();
   save();
+  window.__xrDirty=true;
 }
 
 let open=null;
@@ -395,52 +398,41 @@ function check(){
 $('ta').addEventListener('input',check);
 
 // ===== Skanning: kameraet ser kortet i rammen og sammenligner med kort du har lært den =====
-const SK='vrdt-scan1',FW=96,FH=132,BOX=.72,STABLE=5,MARG=.03,QS=800;
-const SENS=[[.86,'Streng'],[.80,'Normal'],[.74,'Løs']];
+const SK='vrdt-scan2',IN=224,BOX=.72,STABLE=5,MARG=.05,QS=800,PER=48;
+const SENS=[[.53,'Streng'],[.47,'Normal'],[.42,'Løs']];
 const MODES={draw:'trukket',disc:'discard',prize:'tatt som premie'};
-const SC={stream:null,timer:0,mode:'draw',auto:true,sens:1,samples:[],busy:null,cand:null,n:0,armed:true,last:null,lastR:[],cams:[]};
-const cv=document.createElement('canvas');cv.width=FW;cv.height=FH;
+const SC={stream:null,timer:0,mode:'draw',auto:true,sens:1,samples:[],busy:null,cand:null,n:0,armed:true,last:null,lastR:[],cams:[],onReg:null};
+const cv=document.createElement('canvas');cv.width=IN;cv.height=IN;
 const cx=cv.getContext('2d',{willReadFrequently:true});cx.imageSmoothingQuality='high';
 
 function nrm(a){let s=0;for(const v of a)s+=v*v;s=Math.sqrt(s)||1;for(let i=0;i<a.length;i++)a[i]/=s;return a}
-// Kjennetegn: kantretninger i et 4x6-rutenett (form og tekst) + fargefordeling i et 2x3-rutenett
-function feat(d){
-  const HW=FW/2,HH=FH/2,NB=8,NCB=11;
-  const gr=new Float32Array(HW*HH),col=new Float32Array(6*NCB),hog=new Float32Array(24*NB);
-  for(let y=0;y<HH;y++)for(let x=0;x<HW;x++){
-    let r=0,g=0,b=0;
-    for(let k=0;k<4;k++){const i=((y*2+(k>>1))*FW+x*2+(k&1))*4;r+=d[i];g+=d[i+1];b+=d[i+2]}
-    r/=1020;g/=1020;b/=1020;
-    gr[y*HW+x]=.299*r+.587*g+.114*b;
-    const mx=Math.max(r,g,b),mn=Math.min(r,g,b),s=mx?(mx-mn)/mx:0;
-    const c=(Math.min(2,Math.floor(y*3/HH))*2+Math.min(1,Math.floor(x*2/HW)))*NCB;
-    if(s<.25||mx<.18)col[c+8+(mx<.35?0:mx<.7?1:2)]+=1;
-    else{
-      const h=mx===r?((g-b)/(mx-mn)+6)%6:mx===g?(b-r)/(mx-mn)+2:(r-g)/(mx-mn)+4;
-      const hb=h/6*8,b0=Math.floor(hb)%8,w=hb-Math.floor(hb);
-      col[c+b0]+=1-w;col[c+(b0+1)%8]+=w;
-    }
-  }
-  for(let y=1;y<HH-1;y++)for(let x=1;x<HW-1;x++){
-    const gx=gr[y*HW+x+1]-gr[y*HW+x-1],gy=gr[(y+1)*HW+x]-gr[(y-1)*HW+x],m=Math.hypot(gx,gy);
-    if(!m)continue;
-    let a=Math.atan2(gy,gx);if(a<0)a+=Math.PI;
-    const ab=a/Math.PI*NB,b0=Math.floor(ab)%NB,w=ab-Math.floor(ab);
-    const c=(Math.min(5,Math.floor(y*6/HH))*4+Math.min(3,Math.floor(x*4/HW)))*NB;
-    hog[c+b0]+=m*(1-w);hog[c+(b0+1)%NB]+=m*w;
-  }
-  nrm(hog);for(let i=0;i<hog.length;i++)hog[i]=Math.min(hog[i],.2);nrm(hog);
-  for(let c=0;c<6;c++){let s=0;for(let k=0;k<NCB;k++)s+=col[c*NCB+k];for(let k=0;k<NCB;k++)col[c*NCB+k]=Math.sqrt(col[c*NCB+k]/(s||1))}
-  nrm(col);
-  const f=new Float32Array(hog.length+col.length);f.set(hog);f.set(col,hog.length);
-  for(let i=0;i<f.length;i++)f[i]*=Math.SQRT1_2;
-  return f;
+// Gjenkjenning: et lite nevralt nett (MobileNet v1 0.25, trent på ImageNet) gjør bildet om til kjennetegn.
+// Vi bruker kjennetegnene fra siste lag, både for hele kortet og for hver fjerdedel av det.
+let NET=null,netP=null;
+const addScript=src=>new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s)});
+function loadNet(){
+  return netP=netP||(async()=>{
+    if(!window.tf)await addScript('lib/tf.min.js');
+    await tf.ready();
+    const m=await tf.loadLayersModel('model/model.json');
+    NET=tf.model({inputs:m.inputs,outputs:m.getLayer('conv_pw_13_relu').output});
+    tf.tidy(()=>NET.predict(tf.zeros([1,IN,IN,3])));
+    return NET;
+  })().catch(e=>{netP=null;throw e});
+}
+function feat(){
+  const t=tf.tidy(()=>{
+    const y=NET.predict(tf.browser.fromPixels(cv).toFloat().div(127.5).sub(1).expandDims(0));
+    return tf.concat([y.mean([1,2]).flatten(),tf.avgPool(y,3,3,'valid').flatten().mul(.5)]);
+  });
+  const f=t.dataSync().slice();t.dispose();return nrm(f);
 }
 // Klipper ut rammen midt i bildet (kortformat 63x88) og regner kjennetegn
+function crop(w,h,sc=1){const bh=h*BOX*sc,bw=bh*63/88;return[(w-bw)/2,(h-bh)/2,bw,bh]}
 function grab(src,w,h,sc=1){
-  const bh=h*BOX*sc,bw=bh*63/88;
-  cx.drawImage(src,(w-bw)/2,(h-bh)/2,bw,bh,0,0,FW,FH);
-  return feat(cx.getImageData(0,0,FW,FH).data);
+  const[x,y,bw,bh]=crop(w,h,sc);
+  cx.drawImage(src,x,y,bw,bh,0,0,IN,IN);
+  return feat();
 }
 const q8=f=>{let s='';for(const v of f)s+=String.fromCharCode(Math.max(0,Math.min(255,Math.round(v*QS))));return btoa(s)};
 const dq=b=>{const s=atob(b),f=new Float32Array(s.length);for(let i=0;i<s.length;i++)f[i]=s.charCodeAt(i)/QS;return nrm(f)};
@@ -454,7 +446,7 @@ function saveScan(){try{localStorage.setItem(SK,JSON.stringify({mode:SC.mode,aut
 function addSample(id,f){
   const b=q8(f);SC.samples.push({id,b,f:dq(b)});SC.dirty=true;
   const mine=SC.samples.filter(x=>x.id===id);
-  if(mine.length>36)SC.samples.splice(SC.samples.indexOf(mine[0]),1);
+  if(mine.length>PER)SC.samples.splice(SC.samples.indexOf(mine[0]),1);
 }
 // Alle kort har like rammer og tekstfelt. Vi trekker fra gjennomsnittet av de lærte kortene, så bare det som skiller dem teller.
 function prep(){
@@ -485,7 +477,7 @@ function decide(r){
 const nm=id=>id==='_bg'?'Tom ramme':(find(id)?.name||id);
 function step(src,w,h){
   if(SC.busy){
-    const b=SC.busy;for(const sc of[1,.92,1.08])addSample(b.id,grab(src,w,h,sc));
+    const b=SC.busy;for(const sc of[1,.9])addSample(b.id,grab(src,w,h,sc));
     if(--b.left<=0){SC.busy=null;saveScan();scanMsg(`Lært: ${nm(b.id)}`);renderLearn()}
     return;
   }
@@ -507,15 +499,16 @@ function step(src,w,h){
 }
 function reg(id){
   const c=find(id);if(!c)return;
-  window.vrdtScan?.onReg?.(id);
+  SC.onReg?.(id);
   const a=SC.mode,ok=act(id,'check');
-  if(!ok[a]){scanMsg(`${c.name}: kan ikke registreres som ${MODES[a]}, ingen igjen.`,true);return}
+  if(!ok[a]){beep(220);scanMsg(`${c.name}: kan ikke registreres som ${MODES[a]}, ingen igjen.`,true);return}
+  beep(880);
   act(id,a);
   const box=$('box');box.classList.add('hit');setTimeout(()=>box.classList.remove('hit'),700);
   scanMsg(`${c.name} → ${MODES[a]}. Feil? Trykk «Angre».`);
 }
 let msgT=0;
-function scanMsg(t,bad){const m=$('smsg');m.textContent=t;m.classList.toggle('bad',!!bad);clearTimeout(msgT);msgT=setTimeout(()=>{m.textContent=''},bad?8000:5000)}
+function scanMsg(t,bad){const m=$('smsg');m.textContent=t;SC.msg=t;SC.msgBad=!!bad;SC.msgT=Date.now();window.__xrDirty=true;m.classList.toggle('bad',!!bad);clearTimeout(msgT);msgT=setTimeout(()=>{m.textContent=''},bad?8000:5000)}
 function renderScan(){
   $('bScan').classList.toggle('on',$('scan').classList.contains('show'));
   $('mRow').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.m===SC.mode));
@@ -529,8 +522,9 @@ function renderLearn(){
   $('scLearn').textContent=`Lær kortene (${learned}/${S.cards.length})`;
   $('scLearn').classList.toggle('on',!$('learn').hidden);
   const items=[{id:'_bg',name:'Tom ramme'},...S.cards];
-  $('lgrid').innerHTML=items.map(c=>{const n=Math.round((cnt[c.id]||0)/3);
-    return `<button data-l="${esc(c.id)}" class="${SC.busy?.id===c.id?'busy':n?'ok':''}">${esc(c.name)}<small>${n?n+' bilder':'ikke lært'}</small></button>`}).join('');
+  $('lgrid').innerHTML=items.map(c=>{const n=cnt[c.id]||0;
+    return `<button data-l="${esc(c.id)}" class="${SC.busy?.id===c.id?'busy':n?'ok':''}">${esc(c.name)}<small>${n?n+' eksempler':'ikke lært'}</small></button>`}).join('');
+  $('scSrc').textContent='Lær fra: '+(SC.src==='img'?'bilde':'kamera');
 }
 async function camOn(devId){
   camOff();
@@ -545,10 +539,14 @@ async function camOn(devId){
     return;
   }
   const v=$('vid');v.srcObject=SC.stream;await v.play().catch(()=>{});
+  if(!NET){lv.textContent='Laster gjenkjenningen …';
+    try{await loadNet()}catch(e){lv.textContent='Fikk ikke lastet gjenkjenningen.';scanMsg('Gjenkjenningen virker bare på skannesiden (GitHub Pages), ikke her.',true);return}
+    if(!SC.stream)return;
+    lv.textContent=SC.samples.length?'Klar.':'Lær kortene først: trykk «Lær kortene».'}
   const fit=()=>{if(v.videoWidth){$('vw').style.aspectRatio=v.videoWidth+'/'+v.videoHeight;const bh=BOX,bw=BOX*v.videoHeight*63/88/v.videoWidth;Object.assign($('box').style,{height:bh*100+'%',top:(1-bh)*50+'%',width:bw*100+'%',left:(1-bw)*50+'%'})}};
   v.onloadedmetadata=fit;fit();
   SC.armed=true;SC.cand=null;SC.n=0;
-  SC.timer=setInterval(()=>{if(v.videoWidth&&v.readyState>=2)step(v,v.videoWidth,v.videoHeight)},110);
+  SC.timer=setInterval(()=>{if(v.videoWidth&&v.readyState>=2&&NET)step(v,v.videoWidth,v.videoHeight)},120);
   try{
     const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
     const cur=SC.stream.getVideoTracks()[0]?.getSettings().deviceId;
@@ -563,6 +561,8 @@ function camOff(){
 }
 let resetArm=0;
 function scanClick(b){
+  if(b.id==='bScan'||b.id==='bAR')audio();
+  if(b.id==='bAR'){arStart();return true}
   if(b.id==='bScan'){$('scan').classList.toggle('show')?camOn():camOff();renderScan();return true}
   if(b.dataset.m){SC.mode=b.dataset.m;saveScan();renderScan();return true}
   if(b.id==='scAuto'){SC.auto=!SC.auto;SC.armed=true;saveScan();renderScan();return true}
@@ -570,9 +570,11 @@ function scanClick(b){
   if(b.id==='scNow'){const id=SC.cand||(SC.lastR[0]&&SC.lastR[0][0]!=='_bg'?SC.lastR[0][0]:null);
     if(id){reg(id);SC.armed=false;SC.last=id}else scanMsg('Ser ikke noe kort å registrere.',true);return true}
   if(b.id==='scLearn'){$('learn').hidden=!$('learn').hidden;renderScan();return true}
+  if(b.id==='scSrc'){SC.src=SC.src==='img'?'cam':'img';renderLearn();return true}
   if(b.dataset.l!==undefined){
+    if(SC.src==='img'){upId=b.dataset.l;fi.click();return true}
     if(!SC.stream){scanMsg('Kameraet må være på for å lære kort.',true);return true}
-    SC.busy={id:b.dataset.l,left:6};scanMsg(`Holder ${nm(b.dataset.l)} stille i rammen …`);renderLearn();return true}
+    SC.busy={id:b.dataset.l,left:8};scanMsg(`Holder ${nm(b.dataset.l)} stille i rammen …`);renderLearn();return true}
   if(b.id==='scReset'){
     if(Date.now()-resetArm<4000){SC.samples=[];SC.dirty=true;saveScan();renderLearn();scanMsg('Alt lært er slettet.');resetArm=0;b.textContent='Slett alt lært'}
     else{resetArm=Date.now();b.textContent='Trykk igjen for å slette'}
@@ -580,8 +582,152 @@ function scanClick(b){
   return false;
 }
 $('camSel').addEventListener('change',e=>camOn(e.target.value));
+// Lære fra opplastede bilder: bildet skal vise hele kortet. Vi lager noen varianter (lys, uskarphet, kant rundt) så det ligner mer på kamerabildet.
+let upId=null;
+const fi=document.createElement('input');fi.type='file';fi.accept='image/*';fi.multiple=true;
+fi.addEventListener('change',async()=>{
+  const id=upId,fs=[...fi.files];fi.value='';if(!id||!fs.length)return;
+  scanMsg('Leser bildene …');
+  try{await loadNet()}catch(e){scanMsg('Fikk ikke lastet gjenkjenningen.',true);return}
+  let n=0;
+  for(const f of fs){try{const bm=await createImageBitmap(f);learnImage(id,bm);bm.close?.();n++}catch(e){}}
+  saveScan();renderLearn();
+  scanMsg(n?`Lært ${nm(id)} fra ${n} bilde${n>1?'r':''}.`:'Kunne ikke lese bildet.',!n);
+});
+function learnImage(id,img){
+  const w=img.width,h=img.height;
+  for(const[z,fl,m]of[[1,'none',0],[.94,'none',0],[1,'brightness(.75)',0],[1,'brightness(1.2) saturate(.85)',0],[.97,'blur(1.5px)',0],[1,'contrast(.8) brightness(1.05)',0],[1,'none',.08],[1,'brightness(.85)',.12]]){
+    const cw=w*z,ch=h*z;
+    cx.fillStyle='#3a3f46';cx.fillRect(0,0,IN,IN);cx.filter=fl;
+    cx.drawImage(img,(w-cw)/2,(h-ch)/2,cw,ch,IN*m,IN*m,IN*(1-2*m),IN*(1-2*m));cx.filter='none';
+    addSample(id,feat());
+  }
+}
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&SC.stream)camOff();else if(!document.hidden&&$('scan').classList.contains('show')&&!SC.stream)camOn()});
-window.vrdtScan={SC,step,classify,decide,feat,addSample};
+window.vrdtScan={SC,step,classify,decide,loadNet};
+
+// ===== Lyd: kort pip når et kort registreres =====
+let AC=null;
+function audio(){try{AC=AC||new AudioContext();AC.resume()}catch(e){}}
+function beep(f){
+  if(!AC)return;
+  try{const o=AC.createOscillator(),g=AC.createGain();o.frequency.value=f;g.gain.setValueAtTime(.15,AC.currentTime);g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+.15);o.connect(g).connect(AC.destination);o.start();o.stop(AC.currentTime+.16)}catch(e){}
+}
+
+// ===== AR-overlay (WebXR): et panel som svever i rommet over passthrough-bildet =====
+const XR={T:null,s:null,ren:null,scene:null,cam:null,panel:null,cv:null,ctx:null,tex:null,btns:[],place:2,cons:[],last:0};
+const PW=1024,PH=1280;
+(async()=>{
+  try{if(!navigator.xr||!await navigator.xr.isSessionSupported('immersive-ar'))return}catch(e){return}
+  $('bAR').hidden=false;
+  try{XR.T=await import('./lib/three.module.min.js')}catch(e){}
+})();
+async function arStart(){
+  if(XR.s)return;
+  if(!XR.T){scanMsg('AR-delen er ikke lastet ennå. Prøv igjen om et øyeblikk.',true);try{XR.T=await import('./lib/three.module.min.js')}catch(e){}return}
+  let ses;
+  try{ses=await navigator.xr.requestSession('immersive-ar',{optionalFeatures:['local-floor','hand-tracking']})}
+  catch(e){scanMsg('Fikk ikke startet AR: '+(e.message||e.name||e),true);return}
+  const T=XR.T;
+  if(!XR.ren){
+    const ren=XR.ren=new T.WebGLRenderer({antialias:true,alpha:true});
+    ren.xr.enabled=true;ren.xr.setReferenceSpaceType('local');
+    ren.domElement.style.display='none';document.body.appendChild(ren.domElement);
+    XR.scene=new T.Scene();XR.cam=new T.PerspectiveCamera();
+    XR.cv=document.createElement('canvas');XR.cv.width=PW;XR.cv.height=PH;XR.ctx=XR.cv.getContext('2d');
+    XR.tex=new T.CanvasTexture(XR.cv);XR.tex.colorSpace=T.SRGBColorSpace;XR.tex.anisotropy=8;
+    const W=.46;
+    XR.panel=new T.Mesh(new T.PlaneGeometry(W,W*PH/PW),new T.MeshBasicMaterial({map:XR.tex,transparent:true}));
+    XR.scene.add(XR.panel);
+    for(let i=0;i<2;i++){
+      const c=ren.xr.getController(i);
+      const line=new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(0,0,0),new T.Vector3(0,0,-1)]),new T.LineBasicMaterial({color:0x5cc8ff}));
+      line.scale.z=.4;c.add(line);
+      const dot=new T.Mesh(new T.SphereGeometry(.006),new T.MeshBasicMaterial({color:0xc9f25c}));dot.visible=false;XR.scene.add(dot);
+      const st={c,line,dot,uv:null};
+      c.addEventListener('select',()=>{if(st.uv)hudTap(st.uv.x*PW,(1-st.uv.y)*PH)});
+      XR.scene.add(c);XR.cons.push(st);
+    }
+  }
+  XR.s=ses;XR.place=2;window.__xrDirty=true;
+  ses.addEventListener('end',()=>{XR.s=null;XR.ren.setAnimationLoop(null)});
+  await XR.ren.xr.setSession(ses);
+  if(!SC.stream){$('scan').classList.add('show');renderScan();camOn()}
+  XR.ren.setAnimationLoop(arLoop);
+}
+const rc={};
+function arLoop(t){
+  const T=XR.T;
+  if(XR.place&&XR.place++>3)placePanel();
+  rc.r=rc.r||new T.Raycaster();rc.m=rc.m||new T.Matrix4();
+  for(const st of XR.cons){
+    st.uv=null;st.dot.visible=false;st.line.scale.z=.4;
+    if(!st.c.visible)continue;
+    rc.m.identity().extractRotation(st.c.matrixWorld);
+    rc.r.ray.origin.setFromMatrixPosition(st.c.matrixWorld);
+    rc.r.ray.direction.set(0,0,-1).applyMatrix4(rc.m);
+    const h=rc.r.intersectObject(XR.panel)[0];
+    if(h){st.uv=h.uv;st.dot.position.copy(h.point);st.dot.visible=true;st.line.scale.z=h.distance}
+  }
+  // Tegn panelet på nytt når noe er endret, og kamerabildet ca. 8 ganger i sekundet
+  if(window.__xrDirty||(SC.stream&&t-XR.last>120)){window.__xrDirty=false;XR.last=t;drawHud();XR.tex.needsUpdate=true}
+  XR.ren.render(XR.scene,XR.cam);
+}
+function placePanel(){
+  const T=XR.T,c=XR.ren.xr.getCamera(),p=new T.Vector3(),q=new T.Quaternion();
+  c.getWorldPosition(p);c.getWorldQuaternion(q);
+  const f=new T.Vector3(0,0,-1).applyQuaternion(q);f.y=0;
+  if(f.lengthSq()<1e-4)return;
+  f.normalize();const l=new T.Vector3(f.z,0,-f.x);
+  XR.panel.position.copy(p).addScaledVector(f,.55).addScaledVector(l,.32).add(new T.Vector3(0,-.12,0));
+  XR.panel.lookAt(p.x,XR.panel.position.y,p.z);
+  XR.place=0;
+}
+// --- Tegning av panelet ---
+function rr(x,y,w,h,r,fill,stroke){const c=XR.ctx;c.beginPath();c.roundRect(x,y,w,h,r);if(fill){c.fillStyle=fill;c.fill()}if(stroke){c.strokeStyle=stroke;c.lineWidth=3;c.stroke()}}
+function tx(s,x,y,size,col,wt=600,al='left',maxW){const c=XR.ctx;c.font=`${wt} ${size}px Lexend, system-ui, sans-serif`;c.fillStyle=col;c.textAlign=al;c.textBaseline='middle';
+  if(maxW&&c.measureText(s).width>maxW){while(s.length>2&&c.measureText(s+'…').width>maxW)s=s.slice(0,-1);s+='…'}c.fillText(s,x,y)}
+function btn(x,y,w,h,label,fn,on,dis){rr(x,y,w,h,18,on?'#5cc8ff':'#232a33',on?null:'#2e3742');tx(label,x+w/2,y+h/2,28,dis?'#5a6470':on?'#06202e':'#f3f5f7',600,'center',w-16);if(!dis)XR.btns.push({x,y,w,h,fn})}
+function drawHud(){
+  const c=XR.ctx,C=calc(),G=S.g;XR.btns=[];
+  c.clearRect(0,0,PW,PH);rr(0,0,PW,PH,36,'rgba(15,18,22,.93)');
+  // Tall øverst
+  const st=[['kort i decken',C.deck,'#ff6b57'],['premier igjen',G.prizes,'#f3f5f7'],['trukket',C.hand,'#f3f5f7'],['discard',C.disc,'#f3f5f7']];
+  st.forEach(([l,v,col],i)=>{const x=20+i*250;rr(x,20,235,150,22,'#1a1f26');tx(String(v),x+20,80,i?64:80,col,800);tx(l,x+20,145,24,'#9aa6b2',400);
+    if(i===1){btn(x+118,30,52,52,'−',()=>{if(G.prizes>0){snap();G.prizes--;render()}},0,G.prizes<=0);btn(x+176,30,52,52,'+',()=>{if(G.prizes<6){snap();G.prizes++;render()}},0,G.prizes>=6)}});
+  // Modus og angre
+  const bw=(985-4*12)/5;
+  [['draw','Trukket'],['disc','Discard'],['prize','Premie']].forEach(([m,l],i)=>btn(20+i*(bw+12),190,bw,86,l,()=>{SC.mode=m;saveScan();renderScan();window.__xrDirty=true},SC.mode===m));
+  btn(20+3*(bw+12),190,bw,86,'Angre',()=>{if(undo.length){S.g=JSON.parse(undo.pop());render();scanMsg('Angret.')}},0,!undo.length);
+  btn(20+4*(bw+12),190,bw,86,'Auto: '+(SC.auto?'på':'av'),()=>{SC.auto=!SC.auto;SC.armed=true;saveScan();renderScan();window.__xrDirty=true},SC.auto);
+  // Melding og hva skanneren ser
+  const fresh=SC.msg&&Date.now()-SC.msgT<6000;
+  tx(fresh?SC.msg:'Hold et kort i rammen for å skanne det.',20,322,30,fresh?(SC.msgBad?'#ffb4a8':'#c9f25c'):'#9aa6b2',600,'left',985);
+  tx($('live').textContent,20,366,24,'#9aa6b2',400,'left',985);
+  // Kamerautsnitt (det skanneren ser) + nøkkelkort
+  const v=$('vid');rr(20,395,220,307,16,'#000');
+  if(SC.stream&&v.videoWidth){const[x,y,w,h]=crop(v.videoWidth,v.videoHeight);c.save();c.beginPath();c.roundRect(20,395,220,307,16);c.clip();c.drawImage(v,x,y,w,h,20,395,220,307);c.restore()}
+  else tx('Kamera av',130,548,24,'#9aa6b2',400,'center');
+  rr(20,395,220,307,16,null,SC.cand?'#5cc8ff':'#2e3742');
+  const keys=S.cards.filter(k=>S.star[k.id]).slice(0,4);
+  tx(`Nøkkelkort, sjanse innen ${S.n} trekk`,262,412,22,'#9aa6b2',400);
+  keys.forEach((k,i)=>{const y=432+i*68,u=unseen(k);rr(260,y,745,60,14,'#1a1f26');tx(k.name,280,y+30,28,'#f3f5f7',600,'left',420);tx(`${u} igjen`,770,y+30,24,'#9aa6b2',400,'right');tx(pct(pDraw(u,S.n,C)),990,y+30,34,'#ffd76a',800,'right')});
+  if(!keys.length)tx('Ingen nøkkelkort valgt.',280,460,24,'#9aa6b2',400);
+  // Alle kort: trykk for å registrere med valgt modus
+  const L=S.cards,rows=Math.ceil(L.length/3),rh=Math.min(58,(1180-725)/rows),cw=(985-20)/3;
+  tx(`Alle kort, trykk for å registrere som ${MODES[SC.mode]}`,20,712,22,'#9aa6b2',400);
+  L.forEach((k,i)=>{const x=20+(i%3)*(cw+10),y=728+Math.floor(i/3)*rh,u=unseen(k),okA=act(k.id,'check')[SC.mode];
+    rr(x,y,cw,rh-6,12,u?'#1a1f26':'#14181d');tx(k.name,x+14,y+(rh-6)/2,Math.min(24,rh*.45),u?'#f3f5f7':'#5a6470',600,'left',cw-90);
+    tx(`${u}/${k.total}`,x+cw-12,y+(rh-6)/2,Math.min(24,rh*.45),u?'#ff6b57':'#5a6470',800,'right');
+    if(okA)XR.btns.push({x,y,w:cw,h:rh-6,fn:()=>{act(k.id,SC.mode);scanMsg(`${k.name} → ${MODES[SC.mode]}`)}})});
+  // Bunn
+  const fw=(985-24)/3;
+  btn(20,1196,fw,70,'Flytt panelet hit',()=>{XR.place=4});
+  btn(32+fw,1196,fw,70,SC.stream?'Skann: på':'Skann: av',()=>{if(SC.stream){camOff();$('scan').classList.remove('show')}else{$('scan').classList.add('show');camOn()}renderScan();window.__xrDirty=true},!!SC.stream);
+  btn(44+2*fw,1196,fw,70,'Avslutt AR',()=>XR.s?.end());
+}
+function hudTap(x,y){const b=XR.btns.find(b=>x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h);if(b){b.fn();window.__xrDirty=true}}
+window.vrdtXR={XR,drawHud,hudTap};
 
 load();loadScan();render();renderScan();
 }

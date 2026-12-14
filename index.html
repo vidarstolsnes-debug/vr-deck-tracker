@@ -501,7 +501,7 @@ function reg(id){
   const a=SC.mode,ok=act(id,'check');
   if(!ok[a]){beep(220);scanMsg(`${c.name}: kan ikke registreres som ${MODES[a]}, ingen igjen.`,true);return}
   beep(880);
-  act(id,a);
+  act(id,a);SC.shown={id,t:Date.now()};
   const box=$('box');box.classList.add('hit');setTimeout(()=>box.classList.remove('hit'),700);
   scanMsg(`${c.name} → ${MODES[a]}. Feil? Trykk «Angre».`);
 }
@@ -633,7 +633,23 @@ async function fetchAll(){
     else scanMsg(`Hentet ${ok} av ${todo.length} kort.`+(miss.length?` Mangler: ${miss.join(', ')}. Last opp eller lær dem med kameraet. (${lastErr})`:''),miss.length>0);
   }finally{fetching=false}
 }
+// Små kortbilder til overlayen, lagret på enheten
+const IK='vrdt-img1',IMG={},IMGEL={};
+try{Object.assign(IMG,JSON.parse(localStorage.getItem(IK)||'{}'))}catch(e){}
+function thumb(id,img,force){
+  if(IMG[id]&&!force)return;
+  const c=document.createElement('canvas');c.width=180;c.height=251;c.getContext('2d').drawImage(img,0,0,180,251);
+  IMG[id]=c.toDataURL('image/jpeg',.75);delete IMGEL[id];
+  try{localStorage.setItem(IK,JSON.stringify(IMG))}catch(e){}
+  window.__xrDirty=true;
+}
+function imgOf(id){
+  if(!IMG[id])return null;
+  if(!IMGEL[id]){const i=new Image();i.onload=()=>{window.__xrDirty=true};i.src=IMG[id];IMGEL[id]=i}
+  return IMGEL[id].complete&&IMGEL[id].naturalWidth?IMGEL[id]:null;
+}
 function learnImage(id,img){
+  thumb(id,img,true);
   const w=img.width,h=img.height;
   for(const[z,fl,m]of[[1,'none',0],[.94,'none',0],[1,'brightness(.75)',0],[1,'brightness(1.2) saturate(.85)',0],[.97,'blur(1.5px)',0],[1,'contrast(.8) brightness(1.05)',0],[1,'none',.08],[1,'brightness(.85)',.12]]){
     const cw=w*z,ch=h*z;
@@ -745,20 +761,25 @@ function drawHud(){
   tx($('live').textContent,20,366,24,'#9aa6b2',400,'left',985);
   // Kamerautsnitt (det skanneren ser) + nøkkelkort
   const v=$('vid');rr(20,395,220,307,16,'#000');
-  if(SC.stream&&v.videoWidth){const[x,y,w,h]=crop(v.videoWidth,v.videoHeight);c.save();c.beginPath();c.roundRect(20,395,220,307,16);c.clip();c.drawImage(v,x,y,w,h,20,395,220,307);c.restore()}
+  const sh=SC.shown&&Date.now()-SC.shown.t<4000?imgOf(SC.shown.id):null;
+  if(sh){c.save();c.beginPath();c.roundRect(20,395,220,307,16);c.clip();c.drawImage(sh,20,395,220,307);c.restore()}
+  else if(SC.stream&&v.videoWidth){const[x,y,w,h]=crop(v.videoWidth,v.videoHeight);c.save();c.beginPath();c.roundRect(20,395,220,307,16);c.clip();c.drawImage(v,x,y,w,h,20,395,220,307);c.restore()}
   else tx('Kamera av',130,548,24,'#9aa6b2',400,'center');
-  rr(20,395,220,307,16,null,SC.cand?'#5cc8ff':'#2e3742');
+  rr(20,395,220,307,16,null,sh?'#c9f25c':SC.cand?'#5cc8ff':'#2e3742');
   const keys=S.cards.filter(k=>S.star[k.id]).slice(0,4);
   tx(`Nøkkelkort, sjanse innen ${S.n} trekk`,262,412,22,'#9aa6b2',400);
-  keys.forEach((k,i)=>{const y=432+i*68,u=unseen(k);rr(260,y,745,60,14,'#1a1f26');tx(k.name,280,y+30,28,'#f3f5f7',600,'left',420);tx(`${u} igjen`,770,y+30,24,'#9aa6b2',400,'right');tx(pct(pDraw(u,S.n,C)),990,y+30,34,'#ffd76a',800,'right')});
+  keys.forEach((k,i)=>{const y=432+i*68,u=unseen(k);rr(260,y,745,60,14,'#1a1f26');const im=imgOf(k.id);if(im)c.drawImage(im,268,y+5,36,50);tx(k.name,im?316:280,y+30,28,'#f3f5f7',600,'left',im?384:420);tx(`${u} igjen`,770,y+30,24,'#9aa6b2',400,'right');tx(pct(pDraw(u,S.n,C)),990,y+30,34,'#ffd76a',800,'right')});
   if(!keys.length)tx('Ingen nøkkelkort valgt.',280,460,24,'#9aa6b2',400);
   // Alle kort: trykk for å registrere med valgt modus
   const L=S.cards,rows=Math.ceil(L.length/3),rh=Math.min(58,(1180-725)/rows),cw=(985-20)/3;
   tx(`Alle kort, trykk for å registrere som ${MODES[SC.mode]}`,20,712,22,'#9aa6b2',400);
   L.forEach((k,i)=>{const x=20+(i%3)*(cw+10),y=728+Math.floor(i/3)*rh,u=unseen(k),okA=act(k.id,'check')[SC.mode];
-    rr(x,y,cw,rh-6,12,u?'#1a1f26':'#14181d');tx(k.name,x+14,y+(rh-6)/2,Math.min(24,rh*.45),u?'#f3f5f7':'#5a6470',600,'left',cw-90);
+    rr(x,y,cw,rh-6,12,u?'#1a1f26':'#14181d');
+    const im=imgOf(k.id),th=rh-14,tw=im?th*63/88:0;
+    if(im){c.save();c.globalAlpha=u?1:.35;c.drawImage(im,x+8,y+4,tw,th);c.restore()}
+    tx(k.name,x+14+(im?tw+4:0),y+(rh-6)/2,Math.min(24,rh*.45),u?'#f3f5f7':'#5a6470',600,'left',cw-90-(im?tw+4:0));
     tx(`${u}/${k.total}`,x+cw-12,y+(rh-6)/2,Math.min(24,rh*.45),u?'#ff6b57':'#5a6470',800,'right');
-    if(okA)XR.btns.push({x,y,w:cw,h:rh-6,fn:()=>{act(k.id,SC.mode);scanMsg(`${k.name} → ${MODES[SC.mode]}`)}})});
+    if(okA)XR.btns.push({x,y,w:cw,h:rh-6,fn:()=>{act(k.id,SC.mode);SC.shown={id:k.id,t:Date.now()};scanMsg(`${k.name} → ${MODES[SC.mode]}`)}})});
   // Bunn
   const fw=(985-24)/3;
   btn(20,1196,fw,70,'Flytt panelet hit',()=>{XR.place=4});
